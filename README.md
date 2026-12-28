@@ -1,5 +1,7 @@
 # Chart Context Toolkit
 
+**Verification:** 23/23 local automated tests passed; the initial private GitHub Actions workflow completed successfully. Check Actions for the current workflow status.
+
 **A portable, visual-only Pine Script v6 indicator for TradingView charts.** It brings familiar trend, volatility and price-structure measures into one uncluttered overlay, with an optional illustrated forward scenario anchored to the last confirmed bar and a compact context panel. No orders, alerts, brokerage integration, proprietary trading signals, or automated decisions.
 
 This is an independently implemented, sanitized companion project inspired by prior chart-visual development. The bundled unit tests use locally generated fictional data; a separate close-only Federal Reserve public-data check is documented below. The generic measurement tools are not an export of a private trading engine or a claim of forecast accuracy.
@@ -36,7 +38,7 @@ python -m unittest discover -s tests -v
 python -m reference.render_demo --out illustration.svg
 ```
 
-No third-party dependencies; Python 3.10+ for reference checks, not required to load the Pine indicator. The SVG is an amount-free **synthetic reference illustration**, not a TradingView screenshot. A fresh path is required to avoid replacing a prior artifact. Reference tests check causal calculations, warm-up and resets, trend/volatility structure, endpoint arithmetic, synthetic scale invariance, realtime-update isolation, and Pine source/defaults contracts. They do not compile or execute Pine or establish actual forecasting performance. CI is configured for Python 3.10–3.12; hosted runs have not yet been executed.
+No third-party dependencies; Python 3.10+ for reference checks, not required to load the Pine indicator. The SVG is an amount-free **synthetic reference illustration**, not a TradingView screenshot. A fresh path is required to avoid replacing a prior artifact. Reference tests check causal calculations, warm-up and resets, trend/volatility structure, endpoint arithmetic, synthetic scale invariance, realtime-update isolation, and Pine source/defaults contracts. They do not compile or execute Pine or establish actual forecasting performance. CI is configured for Python 3.10–3.12; the initial private hosted reference-test run passed.
 
 ## Project layout
 
