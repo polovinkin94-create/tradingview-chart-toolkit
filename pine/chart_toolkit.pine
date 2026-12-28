@@ -1,0 +1,154 @@
+//@version=6
+indicator("Chart Context Toolkit", shorttitle="Chart Context", overlay=true, max_lines_count=3, max_bars_back=600)
+
+// Independent visual-only portfolio implementation. No trading orders, alerts,
+// external data requests, proprietary scoring, or calibrated probability claims.
+
+int fastLen = input.int(12, "Fast EMA bars", minval=2, maxval=300, group="Trend")
+int slowLen = input.int(32, "Slow EMA bars", minval=3, maxval=300, group="Trend")
+bool showTrend = input.bool(true, "Show trend averages", group="Trend")
+color fastColor = input.color(color.teal, "Fast EMA color", group="Trend")
+color slowColor = input.color(color.orange, "Slow EMA color", group="Trend")
+
+int bandLen = input.int(24, "Volatility window", minval=2, maxval=300, group="Volatility")
+float bandWidth = input.float(2.0, "Standard-deviation multiplier", minval=0.25, maxval=5.0, step=0.25, group="Volatility")
+bool showBands = input.bool(true, "Show descriptive volatility channel", group="Volatility")
+color bandColor = input.color(color.blue, "Channel color", group="Volatility")
+
+int rangeLen = input.int(30, "Prior range bars", minval=2, maxval=300, group="Structure")
+bool showRange = input.bool(true, "Show prior rolling high / low", group="Structure")
+color rangeColor = input.color(color.purple, "Structure color", group="Structure")
+
+int atrLen = input.int(14, "True-range averaging bars", minval=2, maxval=300, group="Scenario")
+int slopeLen = input.int(24, "Linear-slope lookback bars", minval=2, maxval=300, group="Scenario")
+int horizon = input.int(12, "Projection horizon (bars)", minval=1, maxval=100, group="Scenario")
+float scenarioWidth = input.float(1.5, "Illustrative range multiplier", minval=0.25, maxval=5.0, step=0.25, group="Scenario")
+bool showScenario = input.bool(true, "Show illustrative scenario fan", group="Scenario")
+color scenarioColor = input.color(color.aqua, "Scenario color", group="Scenario")
+bool showPanel = input.bool(true, "Show context panel", group="Panel")
+
+// Reject malformed OHLC; after an invalid bar recursively seeded averages restart.
+// Contiguous valid history is necessary before displaying any layer.
+bool validOHLC = not na(open) and not na(high) and not na(low) and not na(close) and high >= low and high >= math.max(open, close) and low <= math.min(open, close)
+bool configOK = fastLen < slowLen
+var int validRun = 0
+validRun := validOHLC ? nz(validRun[1], 0) + 1 : 0
+int warmup = math.max(math.max(slowLen, bandLen), math.max(rangeLen + 1, math.max(atrLen, slopeLen)))
+
+// Standard EMA recurrence seeded at the first valid close, reset on invalid data.
+var float fastEMA = na
+var float slowEMA = na
+float fastAlpha = 2.0 / (fastLen + 1.0)
+float slowAlpha = 2.0 / (slowLen + 1.0)
+fastEMA := not validOHLC ? na : na(fastEMA[1]) ? close : fastEMA[1] + fastAlpha * (close - fastEMA[1])
+slowEMA := not validOHLC ? na : na(slowEMA[1]) ? close : slowEMA[1] + slowAlpha * (close - slowEMA[1])
+
+// Wilder-style true range smoothing, seeded by the first contiguous ATR window.
+float currentTR = not validOHLC ? na : validRun == 1 ? high - low : math.max(high - low, math.max(math.abs(high - close[1]), math.abs(low - close[1])))
+float trSeed = ta.sma(currentTR, atrLen)
+var float atr = na
+atr := validRun < atrLen ? na : na(atr[1]) ? trSeed : (atr[1] * (atrLen - 1) + currentTR) / atrLen
+
+float validClose = validOHLC ? close : na
+float validHigh = validOHLC ? high : na
+float validLow = validOHLC ? low : na
+float bandCenter = ta.sma(validClose, bandLen)
+float sigma = ta.stdev(validClose, bandLen, true)
+float upperBand = bandCenter + bandWidth * sigma
+float lowerBand = bandCenter - bandWidth * sigma
+// Exclude the anchor bar itself: these are descriptive prior-window extremes.
+float priorHigh = ta.highest(validHigh, rangeLen)[1]
+float priorLow = ta.lowest(validLow, rangeLen)[1]
+// Difference of adjacent fitted points within the same causal regression window.
+float fittedEnd = ta.linreg(validClose, slopeLen, 0)
+float fittedPrevious = ta.linreg(validClose, slopeLen, 1)
+float slope = fittedEnd - fittedPrevious
+bool ready = chart.is_standard and configOK and validRun >= warmup and not na(fastEMA) and not na(slowEMA) and not na(upperBand) and not na(lowerBand) and not na(priorHigh) and not na(priorLow) and not na(atr) and not na(slope)
+
+// An open realtime bar uses the immediately PREVIOUS confirmed state.
+// No intrabar snapshot is committed or used as a scenario anchor.
+confirmedFloat(float seriesValue) =>
+    barstate.isconfirmed ? seriesValue : seriesValue[1]
+bool visibleReady = barstate.isconfirmed ? ready : ready[1]
+int visibleRun = barstate.isconfirmed ? validRun : nz(validRun[1], 0)
+float visibleFast = confirmedFloat(fastEMA)
+float visibleSlow = confirmedFloat(slowEMA)
+float visibleBandCenter = confirmedFloat(bandCenter)
+float visibleUpper = confirmedFloat(upperBand)
+float visibleLower = confirmedFloat(lowerBand)
+float visibleHigh = confirmedFloat(priorHigh)
+float visibleLow = confirmedFloat(priorLow)
+float anchor = confirmedFloat(close)
+float visibleATR = confirmedFloat(atr)
+float visibleSlope = confirmedFloat(slope)
+int anchorIndex = barstate.isconfirmed ? bar_index : bar_index - 1
+
+plot(showTrend and visibleReady ? visibleFast : na, "Fast EMA", color=fastColor, linewidth=2, style=plot.style_linebr)
+plot(showTrend and visibleReady ? visibleSlow : na, "Slow EMA", color=slowColor, linewidth=2, style=plot.style_linebr)
+plot(showBands and visibleReady ? visibleBandCenter : na, "Channel center", color=color.new(bandColor, 35), style=plot.style_linebr)
+upperPlot = plot(showBands and visibleReady ? visibleUpper : na, "Volatility upper", color=color.new(bandColor, 35), style=plot.style_linebr)
+lowerPlot = plot(showBands and visibleReady ? visibleLower : na, "Volatility lower", color=color.new(bandColor, 35), style=plot.style_linebr)
+fill(upperPlot, lowerPlot, color=color.new(bandColor, 91), title="Descriptive volatility", fillgaps=false)
+plot(showRange and visibleReady ? visibleHigh : na, "Prior range high", color=color.new(rangeColor, 15), linewidth=2, style=plot.style_linebr)
+plot(showRange and visibleReady ? visibleLow : na, "Prior range low", color=color.new(rangeColor, 15), linewidth=2, style=plot.style_linebr)
+
+// Illustrative scenario endpoint, not a probability or future-market observation.
+// The line endpoints use only data from the last confirmed bar. The visual fan
+// interpolates linearly between the anchor and the three horizon endpoints.
+bool scenarioReady = visibleReady and anchorIndex >= 0 and visibleATR > 0 and not na(anchor) and not na(visibleSlope)
+float centerEnd = anchor + visibleSlope * horizon
+float radius = scenarioWidth * visibleATR * math.sqrt(horizon)
+float upperEnd = centerEnd + radius
+float lowerEnd = centerEnd - radius
+int horizonIndex = anchorIndex + horizon
+
+// Reuse exactly three lines and one linefill; max horizon is below the 500 future
+// bar_index limit. No additional historical scenario line is created each bar.
+var line centerLine = line.new(na, na, na, na, xloc=xloc.bar_index, color=scenarioColor, style=line.style_dashed, width=2)
+var line upperLine = line.new(na, na, na, na, xloc=xloc.bar_index, color=color.new(scenarioColor, 15), style=line.style_dotted)
+var line lowerLine = line.new(na, na, na, na, xloc=xloc.bar_index, color=color.new(scenarioColor, 15), style=line.style_dotted)
+var linefill scenarioFill = linefill.new(upperLine, lowerLine, color.new(scenarioColor, 92))
+
+if barstate.islast
+    if showScenario and scenarioReady
+        line.set_xy1(centerLine, anchorIndex, anchor)
+        line.set_xy2(centerLine, horizonIndex, centerEnd)
+        line.set_xy1(upperLine, anchorIndex, anchor)
+        line.set_xy2(upperLine, horizonIndex, upperEnd)
+        line.set_xy1(lowerLine, anchorIndex, anchor)
+        line.set_xy2(lowerLine, horizonIndex, lowerEnd)
+        line.set_color(centerLine, scenarioColor)
+        line.set_color(upperLine, color.new(scenarioColor, 15))
+        line.set_color(lowerLine, color.new(scenarioColor, 15))
+        linefill.set_color(scenarioFill, color.new(scenarioColor, 92))
+    else
+        // Hide lines and fill while invalid, warming up, flat, or disabled.
+        line.set_color(centerLine, color.new(scenarioColor, 100))
+        line.set_color(upperLine, color.new(scenarioColor, 100))
+        line.set_color(lowerLine, color.new(scenarioColor, 100))
+        linefill.set_color(scenarioFill, color.new(scenarioColor, 100))
+
+// Read-only chart context. No buy/sell markers or actionable recommendations.
+var table panel = table.new(position.top_right, 2, 7, bgcolor=color.new(chart.bg_color, 6), frame_color=color.new(chart.fg_color, 55), frame_width=1)
+if barstate.islast
+    if showPanel
+        string status = not chart.is_standard ? "Standard chart required" : not configOK ? "Fast EMA must be shorter" : visibleReady ? "Ready · confirmed bars" : "Waiting for valid history"
+        string trendState = not visibleReady ? "Unavailable" : visibleFast > visibleSlow ? "Fast above slow" : visibleFast < visibleSlow ? "Fast below slow" : "Averages aligned"
+        string phase = barstate.isconfirmed ? "Latest bar closed" : "Prior closed bar"
+        string fanState = not showScenario ? "Hidden" : scenarioReady ? "Illustrative only" : "Unavailable (flat / warm-up)"
+        table.cell(panel, 0, 0, "CHART CONTEXT", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 0, "Visual toolkit", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 1, "Data", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 1, status, text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 2, "Anchor", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 2, phase, text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 3, "Warm-up", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 3, str.tostring(math.min(visibleRun, warmup)) + " / " + str.tostring(warmup) + " bars", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 4, "Trend", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 4, trendState, text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 5, "Scenario", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 5, fanState + " · " + str.tostring(horizon) + " bars", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 0, 6, "Interpretation", text_color=chart.fg_color, text_halign=text.align_left)
+        table.cell(panel, 1, 6, "Not a price target or confidence interval", text_color=chart.fg_color, text_halign=text.align_left)
+    else
+        table.clear(panel, 0, 0, 1, 6)

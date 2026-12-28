@@ -1,0 +1,3 @@
+# Contributing
+
+This independently expressed chart-context toolkit is a personal release candidate. Read the [README](README.md), [design guide](docs/PROJECT_GUIDE.md), and [data validation](docs/DATA_VALIDATION.md). Run `python -m unittest discover -s tests -v` and reproduce any issue with fictional OHLC examples or a permitted source, without posting financial amounts, private strategy logic, screenshots of accounts, or credentials. Explain causal alignment, warm-up and invalid-input behavior. Pine Editor validation is separate from the Python reference; no claim of runtime parity unless verified. No public license is granted in this draft.
